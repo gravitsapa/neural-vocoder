@@ -1,274 +1,344 @@
+import json
 import logging
 import random
+from abc import ABC
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import Iterable, Optional
 
 import numpy as np
+import soundfile as sf
 import torch
 import torchaudio
 from torch.utils.data import Dataset
+from tqdm.auto import tqdm
 
-from src.text_encoder import CTCTextEncoder
+from src.datasets.common import IndexType, SampleType, Transcription
+from src.transforms.common import Transform
 
-logger = logging.getLogger(__name__)
-
-
-class BaseDataset(Dataset):
-    """
-    Base class for the datasets.
-
-    Given a proper index (list[dict]), allows to process different datasets
-    for the same task in the identical manner. Therefore, to work with
-    several datasets, the user only have to define index in a nested class.
-    """
+class BaseDataset(Dataset, ABC):
+    supported_audio_extensions = [".wav", ".flac", ".mp3", ".m4a"]
 
     def __init__(
         self,
-        index,
-        text_encoder=None,
-        target_sr=16000,
-        limit=None,
-        max_audio_length=None,
-        max_text_length=None,
-        shuffle_index=False,
-        instance_transforms=None,
+        transcriptions: Iterable[Transcription],
+        audio_dir: Optional[str | Path],
+        target_sr: int,
+        logger: logging.Logger,
+        size_limit: Optional[int] = None,
+        max_audio_length: Optional[int | float] = None,
+        shuffle_index: bool = False,
+        instance_transforms: Optional[dict[str, Transform]] = None,
+        save_index: bool = True,
     ):
-        """
-        Args:
-            index (list[dict]): list, containing dict for each element of
-                the dataset. The dict has required metadata information,
-                such as label and object path.
-            text_encoder (CTCTextEncoder): text encoder.
-            target_sr (int): supported sample rate.
-            limit (int | None): if not None, limit the total number of elements
-                in the dataset to 'limit' elements.
-            max_audio_length (int): maximum allowed audio length.
-            max_test_length (int): maximum allowed text length.
-            shuffle_index (bool): if True, shuffle the index. Uses python
-                random package with seed 42.
-            instance_transforms (dict[Callable] | None): transforms that
-                should be applied on the instance. Depend on the
-                tensor name.
-        """
-        self._assert_index_is_valid(index)
+        self._has_ground_truth = audio_dir is not None
+        self._audio_dir = None if audio_dir is None else Path(audio_dir).resolve()
+        self._transcriptions = {
+            transcription.id: transcription for transcription in transcriptions
+        }
 
-        index = self._filter_records_from_dataset(
-            index, max_audio_length, max_text_length
-        )
-        index = self._shuffle_and_limit_index(index, limit, shuffle_index)
-        if not shuffle_index:
+        self._target_sr = target_sr
+        self._save_index = save_index
+
+        if not self.has_ground_truth() and save_index:
+            raise ValueError("Cannot create index if audio_dir is not given")
+
+        if not save_index:
+            self._index_path = None
+        else:
+            assert self._audio_dir is not None
+            transcription_records = [
+                (entry_id, transcription.text, transcription.source_text)
+                for entry_id, transcription in sorted(self._transcriptions.items())
+            ]
+            fingerprint = sha256(
+                json.dumps(transcription_records, ensure_ascii=True).encode("utf-8")
+            ).hexdigest()
+            self._index_path = self._audio_dir / f"index-{fingerprint}.json"
+
+        self._logger = logger
+
+        index = self._create_of_load_index()
+
+        if self.has_ground_truth():
+            index = self._filter_records_from_dataset(
+                index,
+                max_audio_length,
+            )
+    
+        index = self._shuffle_and_limit_index(index, size_limit, shuffle_index)
+        if not shuffle_index and self.has_ground_truth():
             index = self._sort_index(index)
 
         self._index: list[dict] = index
+        self._instance_transforms = instance_transforms
 
-        self.text_encoder = text_encoder
-        self.target_sr = target_sr
-        self.instance_transforms = instance_transforms
+    def _is_audiofile(self, path: Path) -> bool:
+        return path.is_file() and path.suffix.lower() in self.supported_audio_extensions
 
-    def __getitem__(self, ind):
-        """
-        Get element from the index, preprocess it, and combine it
-        into a dict.
+    def _create_of_load_index(self) -> IndexType:
+        if not self._save_index:
+            return self._create_index()
 
-        Notice that the choice of key names is defined by the template user.
-        However, they should be consistent across dataset getitem, collate_fn,
-        loss_function forward method, and model forward method.
-
-        Args:
-            ind (int): index in the self.index list.
-        Returns:
-            instance_data (dict): dict, containing instance
-                (a single dataset element).
-        """
-        data_dict = self._index[ind]
-        audio_path = data_dict["path"]
-        audio = self.load_audio(audio_path)
-        text = data_dict["text"]
-        text_encoded = self.text_encoder.encode(text)
-
-        spectrogram = self.get_spectrogram(audio)
-
-        instance_data = {
-            "audio": audio,
-            "spectrogram": spectrogram,
-            "text": text,
-            "text_encoded": text_encoded,
-            "audio_path": audio_path,
+        metadata = {
+            "version": 1,
+            "audio_dir": str(self._audio_dir),
+            "target_sr": self._target_sr,
+            "has_ground_truth": self.has_ground_truth(),
         }
 
-        # TODO think of how to apply wave augs before calculating spectrogram
-        # Note: you may want to preserve both audio in time domain and
-        # in time-frequency domain for logging
-        instance_data = self.preprocess_data(instance_data)
+        assert self._index_path is not None
+        if self._index_path.is_file():
+            with self._index_path.open(encoding="utf-8") as file:
+                cached = json.load(file)
+            if cached["metadata"] == metadata:
+                index = cached["index"]
+                for entry in index:
+                    for key in entry:
+                        if key.endswith("_path"):
+                            entry[key] = Path(entry[key])
+                self._validate_index(index)
+                self._logger.info("Loaded dataset index from %s", self._index_path)
+                return index
+            self._logger.info("Index parameters changed; rebuilding %s", self._index_path)
 
-        return instance_data
+        index = self._create_index()
+        serializable = [
+            {
+                key: str(value) if isinstance(value, Path) else value
+                for key, value in entry.items()
+            }
+            for entry in index
+        ]
+        temporary_path = None
+        try:
+            with NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=self._audio_dir,
+                prefix="index-",
+                suffix=".tmp",
+                delete=False,
+            ) as file:
+                temporary_path = Path(file.name)
+                json.dump({"metadata": metadata, "index": serializable}, file, indent=2)
+            temporary_path.replace(self._index_path)
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+        self._logger.info("Saved dataset index to %s", self._index_path)
+        return index
+
+    def _create_index(self) -> IndexType:
+        index: IndexType = []
+
+        transcriptions = self._transcriptions
+    
+        if self.has_ground_truth():
+            audio_dir = self._audio_dir
+
+            assert audio_dir is not None
+            if not audio_dir.is_dir():
+                raise NotADirectoryError(audio_dir)
+
+            audio_paths = {
+                audio_path.stem: audio_path
+                for audio_path in audio_dir.iterdir()
+                if self._is_audiofile(audio_path) and audio_path.stem in transcriptions
+            }
+
+            missing_ids = transcriptions.keys() - audio_paths.keys()
+            if missing_ids:
+                examples = ", ".join(sorted(missing_ids)[:5])
+                raise ValueError(f"Missing audio for {len(missing_ids)} IDs: {examples}")
+
+        for entry_id in tqdm(
+            sorted(transcriptions),
+            desc="Building index",
+            unit="Entry",
+        ):
+            entry = {
+                "id": entry_id,
+                "text": transcriptions[entry_id].text,
+                "source_text": transcriptions[entry_id].source_text,
+            }
+            if self.has_ground_truth():
+                entry["audio_path"] = audio_paths[entry_id]
+
+            index.append(entry)
+
+        self._validate_index(index)
+        self._add_lengths_to_index(index, self._target_sr)
+        return index
+
+    def _validate_index(
+        self,
+        index: IndexType,
+    ):
+        for entry in index:
+            essential_fields = [
+                "id",
+                "text",
+                "source_text",
+            ]
+            if self.has_ground_truth():
+                essential_fields.append("audio_path")
+
+            for essential_field in essential_fields:
+                if essential_field not in entry:
+                    raise ValueError(
+                        f"'{essential_field}' must be in each dataset item"
+                    )
+
+    def _add_lengths_to_index(
+        self,
+        index: IndexType,
+        target_sr: int,
+    ) -> None:
+        if not self.has_ground_truth():
+            return
+    
+        for entry in tqdm(index, desc="Reading audio metadata", unit="record"):
+            self._validate_audio(entry["audio_path"])
+            info = self._get_audio_info(entry["audio_path"])
+
+            entry_frames = info.frames
+            entry_samplerate = info.samplerate
+            if entry_samplerate != target_sr:
+                raise ValueError(
+                    f"Target samplerate is {target_sr} but item has {entry_samplerate}"
+                )
+
+            entry["audio_frames"] = entry_frames
+            entry["audio_len"] = entry_frames / target_sr
+
+    def has_ground_truth(self) -> bool:
+        return self._has_ground_truth
 
     def __len__(self):
-        """
-        Get length of the dataset (length of the index).
-        """
         return len(self._index)
 
-    def load_audio(self, path):
+    def __getitem__(self, ind: int):
+        data_dict = self._index[ind]
+        entry = {}
+    
+        has_spectrogram: bool = (
+            self._instance_transforms is not None
+            and "get_spectrogram" in self._instance_transforms
+        )
+
+        entry["sample_rate"] = self._target_sr
+        entry["id"] = data_dict["id"]
+        entry["text"] = data_dict["text"]
+        entry = self._preprocess_data(entry, "text")
+        entry["source_text"] = data_dict["source_text"]
+
+        if self.has_ground_truth():
+            entry["audio_original"] = self._load_audio(data_dict["audio_path"])
+            entry["audio"] = entry["audio_original"].detach().clone()
+            entry = self._preprocess_data(entry, "audio")
+
+            if has_spectrogram:
+                entry["audio_spectrogram"] = self._get_spectrogram(entry["audio"])
+                sample = self._preprocess_data(entry, "audio_spectrogram")
+
+        return entry
+
+    def _load_audio(
+        self,
+        path: Path | str,
+    ) -> torch.Tensor:
         audio_tensor, sr = torchaudio.load(path)
-        audio_tensor = audio_tensor[0:1, :]  # remove all channels but the first
-        target_sr = self.target_sr
+        audio_tensor = audio_tensor[0:1, :]
+        target_sr = self._target_sr
         if sr != target_sr:
             audio_tensor = torchaudio.functional.resample(audio_tensor, sr, target_sr)
         return audio_tensor
 
-    def get_spectrogram(self, audio):
-        """
-        Special instance transform with a special key to
-        get spectrogram from audio.
+    def _get_spectrogram(
+        self,
+        audio: torch.Tensor,
+    ):
+        assert self._instance_transforms is not None
+        return self._instance_transforms["get_spectrogram"](audio)
 
-        Args:
-            audio (Tensor): original audio.
-        Returns:
-            spectrogram (Tensor): spectrogram for the audio.
-        """
-        return self.instance_transforms["get_spectrogram"](audio)
+    def _preprocess_data(
+        self, entry: SampleType, allowed_to_preprocess: str | Iterable[str]
+    ):
+        if isinstance(allowed_to_preprocess, str):
+            allowed_to_preprocess = (allowed_to_preprocess,)
 
-    def preprocess_data(self, instance_data):
-        """
-        Preprocess data with instance transforms.
-
-        Each tensor in a dict undergoes its own transform defined by the key.
-
-        Args:
-            instance_data (dict): dict, containing instance
-                (a single dataset element).
-        Returns:
-            instance_data (dict): dict, containing instance
-                (a single dataset element) (possibly transformed via
-                instance transform).
-        """
-        if self.instance_transforms is not None:
-            for transform_name in self.instance_transforms.keys():
+        if self._instance_transforms is not None:
+            for transform_name in self._instance_transforms.keys():
                 if transform_name == "get_spectrogram":
-                    continue  # skip special key
-                instance_data[transform_name] = self.instance_transforms[
-                    transform_name
-                ](instance_data[transform_name])
-        return instance_data
+                    continue
+                if transform_name not in allowed_to_preprocess:
+                    continue
 
-    @staticmethod
+                entry[transform_name] = self._instance_transforms[transform_name](
+                    entry[transform_name]
+                )
+        return entry
+
     def _filter_records_from_dataset(
-        index: list,
-        max_audio_length,
-        max_text_length,
+        self,
+        index: IndexType,
+        max_audio_length: Optional[int | float],
     ) -> list:
-        """
-        Filter some of the elements from the dataset depending on
-        the desired max_test_length or max_audio_length.
-
-        Args:
-            index (list[dict]): list, containing dict for each element of
-                the dataset. The dict has required metadata information,
-                such as label and object path.
-            max_audio_length (int): maximum allowed audio length.
-            max_test_length (int): maximum allowed text length.
-        Returns:
-            index (list[dict]): list, containing dict for each element of
-                the dataset that satisfied the condition. The dict has
-                required metadata information, such as label and object path.
-        """
         initial_size = len(index)
+        if not initial_size:
+            return index
         if max_audio_length is not None:
             exceeds_audio_length = (
                 np.array([el["audio_len"] for el in index]) >= max_audio_length
             )
             _total = exceeds_audio_length.sum()
-            logger.info(
-                f"{_total} ({_total / initial_size:.1%}) records are longer then "
+            self._logger.info(
+                f"{_total} ({_total / initial_size: .1%}) records are longer then "
                 f"{max_audio_length} seconds. Excluding them."
             )
         else:
             exceeds_audio_length = False
 
-        initial_size = len(index)
-        if max_text_length is not None:
-            exceeds_text_length = (
-                np.array(
-                    [len(CTCTextEncoder.normalize_text(el["text"])) for el in index]
-                )
-                >= max_text_length
-            )
-            _total = exceeds_text_length.sum()
-            logger.info(
-                f"{_total} ({_total / initial_size:.1%}) records are longer then "
-                f"{max_text_length} characters. Excluding them."
-            )
-        else:
-            exceeds_text_length = False
-
-        records_to_filter = exceeds_text_length | exceeds_audio_length
-
-        if records_to_filter is not False and records_to_filter.any():
-            _total = records_to_filter.sum()
-            index = [el for el, exclude in zip(index, records_to_filter) if not exclude]
-            logger.info(
-                f"Filtered {_total} ({_total / initial_size:.1%}) records  from dataset"
+        if max_audio_length is not None and exceeds_audio_length.any():
+            _total = exceeds_audio_length.sum()
+            index = [
+                el for el, exclude in zip(index, exceeds_audio_length) if not exclude
+            ]
+            self._logger.info(
+                f"Filtered {_total} ({_total / initial_size: .1%}) records from dataset"
             )
 
         return index
 
-    @staticmethod
-    def _assert_index_is_valid(index):
-        """
-        Check the structure of the index and ensure it satisfies the desired
-        conditions.
-
-        Args:
-            index (list[dict]): list, containing dict for each element of
-                the dataset. The dict has required metadata information,
-                such as label and object path.
-        """
-        for entry in index:
-            assert "path" in entry, (
-                "Each dataset item should include field 'path'" " - path to audio file."
-            )
-            assert "text" in entry, (
-                "Each dataset item should include field 'text'"
-                " - object ground-truth transcription."
-            )
-            assert "audio_len" in entry, (
-                "Each dataset item should include field 'audio_len'"
-                " - length of the audio."
-            )
+    def _validate_audio(
+        self,
+        audio_path: Path | str,
+    ):
+        audio_path = Path(audio_path)
+        if not self._is_audiofile(audio_path):
+            raise ValueError(f"audio path {audio_path} is incorrect")
 
     @staticmethod
-    def _sort_index(index):
-        """
-        Sort index by audio length.
+    def _get_audio_info(
+        audio_path: Path | str,
+    ):
+        info = sf.info(str(audio_path))
+        return info
 
-        Args:
-            index (list[dict]): list, containing dict for each element of
-                the dataset. The dict has required metadata information,
-                such as label and object path.
-        Returns:
-            index (list[dict]): sorted list, containing dict for each element
-                of the dataset. The dict has required metadata information,
-                such as label and object path.
-        """
+    @staticmethod
+    def _sort_index(index: IndexType):
         return sorted(index, key=lambda x: x["audio_len"])
 
     @staticmethod
-    def _shuffle_and_limit_index(index, limit, shuffle_index):
-        """
-        Shuffle elements in index and limit the total number of elements.
-
-        Args:
-            index (list[dict]): list, containing dict for each element of
-                the dataset. The dict has required metadata information,
-                such as label and object path.
-            limit (int | None): if not None, limit the total number of elements
-                in the dataset to 'limit' elements.
-            shuffle_index (bool): if True, shuffle the index. Uses python
-                random package with seed 42.
-        """
+    def _shuffle_and_limit_index(
+        index: IndexType, size_limit: Optional[int], shuffle_index: bool
+    ):
         if shuffle_index:
             random.seed(42)
             random.shuffle(index)
 
-        if limit is not None:
-            index = index[:limit]
+        if size_limit is not None:
+            index = index[:size_limit]
         return index
