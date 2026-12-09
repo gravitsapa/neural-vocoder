@@ -1,0 +1,17 @@
+train:
+  _target_: src.datasets.lj_speech.LJSpeech
+  dataset_dir: data/LJSpeech-1.1
+  target_sr: ${transforms.mel_for_loss.sample_rate}
+  data_split: train
+  val_size: 150
+  seed: ${trainer.seed}
+  instance_transforms: ${transforms.instance_transforms.train}
+
+val:
+  _target_: src.datasets.lj_speech.LJSpeech
+  dataset_dir: ${datasets.train.dataset_dir}
+  target_sr: ${datasets.train.target_sr}
+  data_split: val
+  val_size: ${datasets.train.val_size}
+  seed: ${datasets.train.seed}
+  instance_transforms: ${transforms.instance_transforms.inference}

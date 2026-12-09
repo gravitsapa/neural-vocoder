@@ -2,6 +2,8 @@ from datetime import datetime
 
 import numpy as np
 import pandas as pd
+import torch
+from torchvision.transforms.functional import to_pil_image
 
 
 class CometMLWriter:
@@ -40,7 +42,8 @@ class CometMLWriter:
         try:
             import comet_ml
 
-            comet_ml.login()
+            if mode != "offline":
+                comet_ml.login()
 
             self.run_id = run_id
 
@@ -83,6 +86,10 @@ class CometMLWriter:
         # used to separate Partition1 and Partition2 metrics
         self.mode = ""
         self.timer = datetime.now()
+
+    def close(self):
+        if hasattr(self, "exp"):
+            self.exp.end()
 
     def set_step(self, step, mode="train"):
         """
@@ -176,6 +183,8 @@ class CometMLWriter:
             image (Path | Tensor | ndarray | list[tuple] | Image): image
                 in the CometML-friendly format.
         """
+        if isinstance(image, torch.Tensor):
+            image = to_pil_image(image.detach().cpu())
         self.exp.log_image(
             image_data=image, name=self._object_name(image_name), step=self.step
         )

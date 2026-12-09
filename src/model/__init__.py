@@ -1,5 +1,1 @@
-from src.model.baseline_model import BaselineModel
-
-__all__ = [
-    "BaselineModel",
-]
+from src.model.hifi_gan.hifi_gan import HiFiGAN

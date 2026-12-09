@@ -1,0 +1,1 @@
+from src.mel_spectrogram.mel_spectrogram import LogMelSpectrogramFunctor
