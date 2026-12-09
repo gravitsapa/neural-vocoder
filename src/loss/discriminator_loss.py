@@ -8,7 +8,7 @@ class DiscriminatorLossPart(nn.Module):
         disc_real_outputs: list[torch.Tensor],
         disc_gen_outputs: list[torch.Tensor],
     ) -> torch.Tensor:
-        loss = torch.tensor(0.)
+        loss = disc_real_outputs[0].new_zeros(())
         for real_output, gen_output in zip(
             disc_real_outputs,
             disc_gen_outputs,

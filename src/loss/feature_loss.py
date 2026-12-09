@@ -9,7 +9,7 @@ class FeatureLoss(nn.Module):
         feature_maps_real: list[list[torch.Tensor]],
         feature_maps_gen: list[list[torch.Tensor]],
     ) -> torch.Tensor:
-        loss = torch.tensor(0.)
+        loss = feature_maps_real[0][0].new_zeros(())
 
         for feature_map_real, feature_map_gen in zip(
             feature_maps_real,

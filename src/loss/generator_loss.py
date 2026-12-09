@@ -6,7 +6,7 @@ from src.loss.feature_loss import FeatureLoss
 from src.loss.gen_prediction_loss import GenPredictionLoss
 
 
-class GenearatorLoss(nn.Module):
+class GeneratorLoss(nn.Module):
     def __init__(
         self,
         loss_mel_spec_lambda: float,
@@ -39,14 +39,14 @@ class GenearatorLoss(nn.Module):
         output = {
             "mel_spec_loss": self.mel_spec_loss_fn(real_mel, gen_mel),
             "period_feature_loss": self.period_feature_loss_fn(period_feature_maps_real, period_feature_maps_gen),
-            "scale_feature_loss": self.period_feature_loss_fn(scale_feature_maps_real, scale_feature_maps_gen),
-            "period_gen_preidction_loss": self.period_generator_loss_fn(period_disc_gen_outputs),
-            "scale_gen_preidction_loss": self.scale_generator_loss_fn(scale_disc_gen_outputs),
+            "scale_feature_loss": self.scale_feature_loss_fn(scale_feature_maps_real, scale_feature_maps_gen),
+            "period_gen_prediction_loss": self.period_generator_loss_fn(period_disc_gen_outputs),
+            "scale_gen_prediction_loss": self.scale_generator_loss_fn(scale_disc_gen_outputs),
         }
         output["generator_loss"] = (
             self.loss_mel_spec_lambda * output["mel_spec_loss"] + 
             self.feature_loss_lambda * (output["period_feature_loss"] + output["scale_feature_loss"]) + 
-            self.generator_loss_lambda * (output["period_gen_preidction_loss"] + output["scale_gen_preidction_loss"])
+            self.generator_loss_lambda * (output["period_gen_prediction_loss"] + output["scale_gen_prediction_loss"])
         )
 
         return output
