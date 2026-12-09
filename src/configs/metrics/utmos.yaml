@@ -1,4 +1,6 @@
-train: []
+train:
+  - _target_: src.metrics.IncorrectLosses
+    name: incorrect_losses
 inference:
   - _target_: src.metrics.MelL1
   - _target_: src.metrics.MOS
