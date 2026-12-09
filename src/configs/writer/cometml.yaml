@@ -13,5 +13,5 @@ loss_names:
   - scale_gen_prediction_loss
   - discriminator_period_loss
   - discriminator_scale_loss
-log_checkpoints: false
+log_checkpoints: true
 id_length: 32
