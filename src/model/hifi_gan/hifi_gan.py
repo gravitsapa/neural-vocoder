@@ -1,4 +1,8 @@
+from typing import Any
+import itertools
+
 import torch
+from torch.optim.optimizer import ParamsT
 
 from src.model.base_model import BaseModel
 from src.model.common import ModuleFactory
@@ -75,3 +79,10 @@ class HiFiGAN(BaseModel):
 
     def forward(self, audio_spectrogram: torch.Tensor) -> dict:
         return self.generate(audio_spectrogram)
+
+    def get_parameters(self, part: str) -> ParamsT:
+        if part == "generator":
+            return self.generator.parameters()
+        elif part == "discriminator":
+            return itertools.chain(self.mpd.parameters(), self.msd.parameters())
+        raise ValueError(f"Unknown part {part}. Cannot get parameters.")
