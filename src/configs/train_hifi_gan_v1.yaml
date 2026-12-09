@@ -52,6 +52,7 @@ trainer:
   n_epochs: 5
   epoch_len: null
   log_step: 100
+  media_samples: 5
   save_period: 1
   monitor: "max val_utmos22_strong"
   early_stop: ${trainer.n_epochs}

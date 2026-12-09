@@ -54,6 +54,7 @@ class BaseTrainer:
 
         self.logger = logger
         self.log_step = config.trainer.get("log_step", 50)
+        self.media_samples = config.trainer.get("media_samples", 5)
 
         self.model = model
         self.losses = losses

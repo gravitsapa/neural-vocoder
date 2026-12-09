@@ -110,7 +110,7 @@ class Trainer(BaseTrainer):
                     )
 
                 self._log_scalars(self.train_metrics)
-                self._log_batch(batch_idx, batch)
+                self._log_batch(batch, self.media_samples)
                 # we don't want to reset train metrics at the start of every epoch
                 # because we are interested in recent train metrics
                 last_train_metrics = self.train_metrics.result()
@@ -142,25 +142,22 @@ class Trainer(BaseTrainer):
         if torch.device(self.device).type == "cuda":
             torch.cuda.reset_peak_memory_stats(self.device)
         self.evaluation_metrics.reset()
+        self.writer.set_step(epoch * self.epoch_len, part)
+        remaining_media_samples = self.media_samples
         with torch.no_grad():
-            for batch_idx, batch in tqdm(
-                enumerate(dataloader),
-                desc=part,
-                total=len(dataloader),
-            ):
+            for batch in tqdm(dataloader, desc=part, total=len(dataloader)):
                 batch = self.process_batch(
                     batch,
                     metrics=self.evaluation_metrics,
                     now_is_eval=True,
                 )
-            self.writer.set_step(epoch * self.epoch_len, part)
-            self._log_scalars(self.evaluation_metrics)
-            self._log_batch(
-                batch_idx, batch, part
-            )  # log only the last batch during inference
+                if remaining_media_samples:
+                    remaining_media_samples -= self._log_batch(
+                        batch, remaining_media_samples
+                    )
+        self._log_scalars(self.evaluation_metrics)
 
         logs = self.evaluation_metrics.result()
-        self.writer.set_step(epoch * self.epoch_len, part)
         logs.update(self._log_peak_gpu_memory())
         return logs
 
@@ -264,30 +261,21 @@ class Trainer(BaseTrainer):
 
         return batch
 
-    def _log_batch(self, batch_idx, batch, mode="train"):
-        """
-        Log data from batch. Calls self.writer.add_* to log data
-        to the experiment tracker.
-
-        Args:
-            batch_idx (int): index of the current batch.
-            batch (dict): dict-based batch after going through
-                the 'process_batch' function.
-            mode (str): train or inference. Defines which logging
-                rules to apply.
-        """
-        index = torch.randint(len(batch["id"]), ()).item()
-        entry_id = batch["id"][index]
-        for key in ("audio", "audio_generated"):
-            self.log_audio(
-                batch[key], batch[f"{key}_length"], batch["sample_rate"],
-                f"{key}/{entry_id}", index=index,
+    def _log_batch(self, batch: dict, limit: int) -> int:
+        """Log up to limit examples and return the number logged."""
+        count = min(len(batch["id"]), limit)
+        for index, entry_id in enumerate(batch["id"][:count]):
+            for key in ("audio", "audio_generated"):
+                self.log_audio(
+                    batch[key], batch[f"{key}_length"], batch["sample_rate"],
+                    f"{key}/{entry_id}", index=index,
+                )
+            self.log_spectrogram(
+                batch["audio_spectrogram"], batch["audio_spectrogram_length"],
+                f"audio_spectrogram/{entry_id}", index=index,
             )
-        self.log_spectrogram(
-            batch["audio_spectrogram"], batch["audio_spectrogram_length"],
-            f"audio_spectrogram/{entry_id}", index=index,
-        )
-        self.log_spectrogram(
-            batch["audio_generated_spectrogram"], batch["audio_spectrogram_length"],
-            f"audio_generated_spectrogram/{entry_id}", index=index,
-        )
+            self.log_spectrogram(
+                batch["audio_generated_spectrogram"], batch["audio_spectrogram_length"],
+                f"audio_generated_spectrogram/{entry_id}", index=index,
+            )
+        return count
