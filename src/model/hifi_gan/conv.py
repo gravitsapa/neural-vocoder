@@ -51,15 +51,18 @@ def conv1d_same_padding(
     out_channels: int,
     kernel_size: int,
     normalization: ConvNormalization,
+    stride: int=1,
+    groups: int=1,
     init_weight: WeightInitializer | None = None,
 ):
     conv = nn.Conv1d(
         in_channels=in_channels,
         out_channels=out_channels,
         kernel_size=kernel_size,
-        stride=1,
+        stride=stride,
         dilation=1,
-        padding='same',
+        groups=groups,
+        padding="same" if stride == 1 else kernel_size // 2,
     )
     
     return prepare_conv(conv, normalization, init_weight)
