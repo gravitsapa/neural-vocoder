@@ -1,7 +1,7 @@
 defaults:
   - model: hifi_gan_v1
   - writer: cometml
-  - metrics: mel_l1
+  - metrics: utmos
   - datasets: ljspeech
   - dataloader: hifi_gan
   - transforms: hifi_gan
@@ -53,10 +53,10 @@ trainer:
   epoch_len: null
   log_step: 100
   save_period: 5
-  monitor: "min val_mel_spec_loss"
+  monitor: "max val_utmos22_strong"
   early_stop: ${trainer.n_epochs}
   save_dir: saved
   resume_from: null
   from_pretrained: null
-  override: false
+  override: true
   skip_oom: false

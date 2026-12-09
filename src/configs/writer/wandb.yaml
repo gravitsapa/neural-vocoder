@@ -2,7 +2,7 @@ _target_: src.logger.WandBWriter
 project_name: neural-vocoder
 entity: null
 run_name: hifi-gan-v1
-mode: offline
+mode: online
 loss_names:
   - generator_loss
   - discriminator_loss
