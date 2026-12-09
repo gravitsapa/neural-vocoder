@@ -1,8 +1,10 @@
+from functools import partial
+
 import torch
 import torch.nn as nn
 
 from src.model.hifi_gan.res_block import ResBlock
-from src.model.hifi_gan.conv import conv1d_same_padding
+from src.model.hifi_gan.conv import WeightInitializer, conv1d_same_padding
 from src.model.hifi_gan.upsample import upsample
 from src.model.common import ModuleFactory
 
@@ -14,6 +16,7 @@ class ResBlocksSum(nn.Module):
         kernel_sizes: tuple[int, ...],
         dilations_tuple: tuple[tuple[int, ...], ...],
         nonlinearity: ModuleFactory,
+        init_weight: WeightInitializer | None = None,
     ):
         super().__init__()
 
@@ -23,6 +26,7 @@ class ResBlocksSum(nn.Module):
                 kernel_size,
                 dilations,
                 nonlinearity,
+                init_weight,
             )
             for kernel_size, dilations in zip(
                 kernel_sizes,
@@ -52,6 +56,7 @@ class UpsampleBlock(nn.Module):
         resblock_kernel_sizes: tuple[int, ...],
         resblock_dilations_tuple: tuple[tuple[int, ...], ...],
         nonlinearity: ModuleFactory,
+        init_weight: WeightInitializer | None = None,
     ):
         super().__init__()
 
@@ -63,12 +68,14 @@ class UpsampleBlock(nn.Module):
                 kernel_size=upsample_kernel_size,
                 upsample_rate=upsample_rate,
                 use_weight_norm=True,
+                init_weight=init_weight,
             ),
             ResBlocksSum(
                 channels=out_channels,
                 kernel_sizes=resblock_kernel_sizes,
                 dilations_tuple=resblock_dilations_tuple,
                 nonlinearity=nonlinearity,
+                init_weight=init_weight,
             )
         ])
 
@@ -93,6 +100,7 @@ class Generator(nn.Module):
     ):
         super().__init__()
 
+        init_weight = partial(nn.init.normal_, mean=0.0, std=0.01)
         self.in_conv = conv1d_same_padding(
             in_channels=in_channels,
             out_channels=initial_channels,
@@ -109,6 +117,7 @@ class Generator(nn.Module):
                 resblock_kernel_sizes=resblock_kernel_sizes,
                 resblock_dilations_tuple=resblock_dilations_tuple,
                 nonlinearity=nonlinearity,
+                init_weight=init_weight,
             )
             for i, (upsample_kernel_size, upsample_rate) in enumerate(zip(
                 upsample_kernel_sizes,
@@ -124,6 +133,7 @@ class Generator(nn.Module):
                 out_channels=out_channels,
                 kernel_size=7,
                 use_weight_norm=True,
+                init_weight=init_weight,
             ),
             nn.Tanh(),
         )

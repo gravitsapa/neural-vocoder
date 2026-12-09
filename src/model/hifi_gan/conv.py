@@ -1,6 +1,21 @@
+from collections.abc import Callable
+
 import torch
 import torch.nn as nn
 from torch.nn.utils import weight_norm
+
+WeightInitializer = Callable[[torch.Tensor], torch.Tensor | None]
+
+
+def prepare_conv(
+    conv: nn.Conv1d | nn.ConvTranspose1d,
+    use_weight_norm: bool,
+    init_weight: WeightInitializer | None,
+):
+    if init_weight is not None:
+        with torch.no_grad():
+            init_weight(conv.weight)
+    return weight_norm(conv) if use_weight_norm else conv
 
 
 def conv1d_same_padding(
@@ -8,6 +23,7 @@ def conv1d_same_padding(
     out_channels: int,
     kernel_size: int,
     use_weight_norm: bool,
+    init_weight: WeightInitializer | None = None,
 ):
     conv = nn.Conv1d(
         in_channels=in_channels,
@@ -18,10 +34,7 @@ def conv1d_same_padding(
         padding='same',
     )
     
-    if use_weight_norm:
-        conv = weight_norm(conv)
-
-    return conv
+    return prepare_conv(conv, use_weight_norm, init_weight)
 
 
 def inner_conv1d_same_padding(
@@ -29,6 +42,7 @@ def inner_conv1d_same_padding(
     kernel_size: int,
     dilation: int,
     use_weight_norm: bool,
+    init_weight: WeightInitializer | None = None,
 ):
     padding = (kernel_size*dilation - dilation) // 2
     conv = nn.Conv1d(
@@ -40,7 +54,4 @@ def inner_conv1d_same_padding(
         padding=padding,
     )
 
-    if use_weight_norm:
-        conv = weight_norm(conv)
-
-    return conv
+    return prepare_conv(conv, use_weight_norm, init_weight)

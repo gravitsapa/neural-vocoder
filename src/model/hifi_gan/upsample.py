@@ -1,6 +1,6 @@
-import torch
 import torch.nn as nn
-from torch.nn.utils import weight_norm
+
+from src.model.hifi_gan.conv import WeightInitializer, prepare_conv
 
 def upsample(
     in_channels: int,
@@ -8,6 +8,7 @@ def upsample(
     kernel_size: int,
     upsample_rate: int,
     use_weight_norm: bool,
+    init_weight: WeightInitializer | None = None,
 ):
     conv = nn.ConvTranspose1d(
         in_channels=in_channels,
@@ -17,7 +18,4 @@ def upsample(
         padding=(kernel_size - upsample_rate) // 2,
     )
 
-    if use_weight_norm:
-        conv = weight_norm(conv)
-
-    return conv
+    return prepare_conv(conv, use_weight_norm, init_weight)

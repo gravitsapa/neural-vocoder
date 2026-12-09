@@ -1,9 +1,8 @@
 import torch
 import torch.nn as nn
-from torch.nn.utils import weight_norm
 
 from src.model.common import ModuleFactory
-from src.model.hifi_gan.conv import inner_conv1d_same_padding
+from src.model.hifi_gan.conv import WeightInitializer, inner_conv1d_same_padding
 
 
 class ResCell(nn.Module):
@@ -13,14 +12,15 @@ class ResCell(nn.Module):
         kernel_size: int,
         dilation: int,
         nonlinearity: ModuleFactory,
+        init_weight: WeightInitializer | None = None,
     ):
         super().__init__()
 
         self.net = nn.Sequential(
             nonlinearity(),
-            inner_conv1d_same_padding(channels, kernel_size, dilation, True),
+            inner_conv1d_same_padding(channels, kernel_size, dilation, True, init_weight),
             nonlinearity(),
-            inner_conv1d_same_padding(channels, kernel_size, 1, True),
+            inner_conv1d_same_padding(channels, kernel_size, 1, True, init_weight),
         )
 
     def forward(
@@ -38,11 +38,12 @@ class ResBlock(nn.Module):
         kernel_size: int,
         dilations: tuple[int, ...],
         nonlinearity: ModuleFactory,
+        init_weight: WeightInitializer | None = None,
     ):
         super().__init__()
 
         self.net = nn.Sequential(*[
-            ResCell(channels, kernel_size, dilation, nonlinearity)
+            ResCell(channels, kernel_size, dilation, nonlinearity, init_weight)
             for dilation in dilations
         ])
 
