@@ -57,24 +57,28 @@ class HiFiGAN(BaseModel):
             nonlinearity=nonlinearity,
         )
 
-    def generate(self, audio_spectrogram: torch.Tensor) -> dict:
+    def generate(self, audio_spectrogram: torch.Tensor, **batch) -> dict:
         return {"audio_generated": self.generator(audio_spectrogram)}
 
     def discriminate(
         self,
         audio: torch.Tensor,
         audio_generated: torch.Tensor,
+        **batch,
     ) -> dict:
         results = {}
-        for name, discriminator in (("mpd", self.mpd), ("msd", self.msd)):
+        for name, discriminator in (("period", self.mpd), ("scale", self.msd)):
             real_outputs, real_feature_maps = discriminator(audio)
             generated_outputs, generated_feature_maps = discriminator(audio_generated)
-            results[name] = {
-                "real_outputs": real_outputs,
-                "generated_outputs": generated_outputs,
-                "real_feature_maps": real_feature_maps,
-                "generated_feature_maps": generated_feature_maps,
-            }
+            results.update({
+                f"{name}_{key}": val
+                for key, val in {
+                    "disc_real_outputs": real_outputs,
+                    "disc_gen_outputs": generated_outputs,
+                    "feature_maps_real": real_feature_maps,
+                    "feature_maps_gen": generated_feature_maps,
+                }
+            })
         return results
 
     def forward(self, audio_spectrogram: torch.Tensor) -> dict:

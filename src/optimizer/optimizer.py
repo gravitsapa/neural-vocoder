@@ -1,4 +1,5 @@
 from functools import partial
+from typing import Optional
 
 import torch
 from torch.optim import Optimizer
@@ -19,8 +20,12 @@ class MultiOptimizer:
     def step(self, name: str):
         self.optimizers[name].step()
 
-    def zero_grad(self, name: str):
-        self.optimizers[name].zero_grad(set_to_none=True)
+    def zero_grad(self, name: Optional[str]=None):
+        if name is None:
+            for name in self.optimizers:
+                self.optimizers[name].zero_grad(set_to_none=True)
+        else:
+            self.optimizers[name].zero_grad(set_to_none=True)
 
     def state_dict(self):
         return {

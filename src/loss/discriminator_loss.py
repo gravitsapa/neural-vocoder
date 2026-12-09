@@ -34,6 +34,7 @@ class DiscriminatorLoss(nn.Module):
         period_disc_gen_outputs: list[torch.Tensor],
         scale_disc_real_outputs: list[torch.Tensor],
         scale_disc_gen_outputs: list[torch.Tensor],
+        **batch,
     ) -> dict:
         period_loss = self.period_loss_fn(period_disc_real_outputs, period_disc_gen_outputs)
         scale_loss = self.scale_loss_fn(scale_disc_real_outputs, scale_disc_gen_outputs)

@@ -27,17 +27,18 @@ class GeneratorLoss(nn.Module):
 
     def forward(
         self,
-        real_mel: torch.Tensor,
-        gen_mel: torch.Tensor,
+        audio_spectrogram: torch.Tensor,
+        audio_generated_spectrogram: torch.Tensor,
         period_feature_maps_real: list[list[torch.Tensor]],
         period_feature_maps_gen: list[list[torch.Tensor]],
         scale_feature_maps_real: list[list[torch.Tensor]],
         scale_feature_maps_gen: list[list[torch.Tensor]],
         period_disc_gen_outputs: list[torch.Tensor],
         scale_disc_gen_outputs: list[torch.Tensor],
+        **batch,
     ) -> dict:
         output = {
-            "mel_spec_loss": self.mel_spec_loss_fn(real_mel, gen_mel),
+            "mel_spec_loss": self.mel_spec_loss_fn(audio_spectrogram, audio_generated_spectrogram),
             "period_feature_loss": self.period_feature_loss_fn(period_feature_maps_real, period_feature_maps_gen),
             "scale_feature_loss": self.scale_feature_loss_fn(scale_feature_maps_real, scale_feature_maps_gen),
             "period_gen_prediction_loss": self.period_generator_loss_fn(period_disc_gen_outputs),
