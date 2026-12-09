@@ -41,7 +41,7 @@ spectrogram_functor: ${transforms.mel_for_loss}
 
 validation_dataloader:
   _target_: torch.utils.data.DataLoader
-  batch_size: 32
+  batch_size: 8
   num_workers: 8
   pin_memory: ${dataloader.pin_memory}
 
