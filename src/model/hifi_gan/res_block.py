@@ -14,6 +14,8 @@ class ResCell(nn.Module):
         dilation: int,
         nonlinearity: ModuleFactory,
     ):
+        super().__init__()
+
         self.net = nn.Sequential(
             nonlinearity(),
             inner_conv1d_same_padding(channels, kernel_size, dilation, True),
@@ -37,6 +39,8 @@ class ResBlock(nn.Module):
         dilations: tuple[int, ...],
         nonlinearity: ModuleFactory,
     ):
+        super().__init__()
+
         self.net = nn.Sequential(*[
             ResCell(channels, kernel_size, dilation, nonlinearity)
             for dilation in dilations

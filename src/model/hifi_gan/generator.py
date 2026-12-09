@@ -62,6 +62,7 @@ class UpsampleBlock(nn.Module):
                 out_channels=out_channels,
                 kernel_size=upsample_kernel_size,
                 upsample_rate=upsample_rate,
+                use_weight_norm=True,
             ),
             ResBlocksSum(
                 channels=out_channels,
@@ -70,6 +71,12 @@ class UpsampleBlock(nn.Module):
                 nonlinearity=nonlinearity,
             )
         ])
+
+    def forward(
+        self,
+        input: torch.Tensor,
+    ) -> torch.Tensor:
+        return self.net(input)
 
 
 class Generator(nn.Module):
@@ -117,7 +124,7 @@ class Generator(nn.Module):
                 out_channels=out_channels,
                 kernel_size=7,
                 use_weight_norm=True,
-            )
+            ),
             nn.Tanh(),
         )
 
