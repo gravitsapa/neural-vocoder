@@ -1,0 +1,25 @@
+_target_: src.model.hifi_gan.hifi_gan.HiFiGAN
+in_channels: ${transforms.mel_for_loss.n_mels}
+initial_channels: 512
+upsample_kernel_sizes: [16, 16, 4, 4]
+upsample_rates: [8, 8, 2, 2]
+resblock_kernel_sizes: [3, 7, 11]
+resblock_dilations_tuple: [[1, 3, 5], [1, 3, 5], [1, 3, 5]]
+mpd_kernel_size: 5
+mpd_stride: 3
+mpd_channels_tuple:
+  _target_: builtins.tuple
+  _args_:
+    - [32, 128, 512, 1024, 1024]
+mpd_periods_tuple: [2, 3, 5, 7, 11]
+msd_channels_tuple:
+  _target_: builtins.tuple
+  _args_:
+    - [128, 128, 256, 512, 1024, 1024, 1024]
+msd_kernel_sizes: [15, 41, 41, 41, 41, 41, 5]
+msd_strides: [1, 2, 2, 4, 4, 1, 1]
+msd_groups_tuple: [1, 4, 16, 16, 16, 16, 1]
+nonlinearity:
+  _target_: torch.nn.LeakyReLU
+  _partial_: true
+  negative_slope: 0.1

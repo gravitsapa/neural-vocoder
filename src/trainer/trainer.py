@@ -1,6 +1,5 @@
-from pathlib import Path
+from itertools import islice
 
-import pandas as pd
 import torch
 from tqdm.auto import tqdm
 
@@ -75,8 +74,9 @@ class Trainer(BaseTrainer):
         self.train_metrics.reset()
         self.writer.set_step((epoch - 1) * self.epoch_len)
         self.writer.add_scalar("epoch", epoch)
+        last_train_metrics = self.train_metrics.result()
         for batch_idx, batch in enumerate(
-            tqdm(self.train_dataloader, desc="train", total=self.epoch_len)
+            tqdm(islice(self.train_dataloader, self.epoch_len), desc="train", total=self.epoch_len)
         ):
             try:
                 batch = self.process_batch(
@@ -99,22 +99,22 @@ class Trainer(BaseTrainer):
             if batch_idx % self.log_step == 0:
                 self.writer.set_step((epoch - 1) * self.epoch_len + batch_idx)
                 self.logger.debug(
-                    "Train Epoch: {} {} Loss: {:.6f}".format(
-                        epoch, self._progress(batch_idx), batch["loss"].item()
+                    "Train Epoch: {} {} Loss disc: {:.6f} Loss gen: {:.6f}".format(
+                        epoch, self._progress(batch_idx), batch["discriminator_loss"].item(), batch["generator_loss"].item()
                     )
                 )
-                self.writer.add_scalar(
-                    "learning rate", self.lr_scheduler.get_last_lr()[0]
-                )
+
+                for name, last_lr in self.lr_scheduler.get_last_lr().items():
+                    self.writer.add_scalar(
+                        f"learning_rate_{name}", last_lr[0],
+                    )
+
                 self._log_scalars(self.train_metrics)
                 self._log_batch(batch_idx, batch)
                 # we don't want to reset train metrics at the start of every epoch
                 # because we are interested in recent train metrics
                 last_train_metrics = self.train_metrics.result()
                 self.train_metrics.reset()
-            if batch_idx + 1 >= self.epoch_len:
-                break
-
         logs = last_train_metrics
         self.writer.set_step(epoch * self.epoch_len)
         logs.update(self._log_peak_gpu_memory())
@@ -174,9 +174,6 @@ class Trainer(BaseTrainer):
         Run batch through the model, compute metrics, compute loss,
         and do training step (during training stage).
 
-        The function expects that criterion aggregates all losses
-        (if there are many) into a single one defined in the 'loss' key.
-
         Args:
             batch (dict): dict-based batch containing the data from
                 the dataloader.
@@ -191,24 +188,29 @@ class Trainer(BaseTrainer):
         batch = self.move_batch_to_device(batch)
         batch = self.transform_batch(batch)  # transform batch on device -- faster
 
-        if self.is_train:
-            metric_funcs = self.metrics["train"]
-            self.optimizer.zero_grad()
-        else:
-            metric_funcs = self.metrics["inference"]
+        batch.update(self.model.generate(**batch))
+        audio_generated = batch["audio_generated"]
+        batch["audio_reference_spectrogram"] = self.spectrogram_functor(
+            batch["audio"]
+        ).squeeze(1)
+        batch["audio_generated_spectrogram"] = self.spectrogram_functor(
+            audio_generated
+        ).squeeze(1)
+        hop_length = self.spectrogram_functor.transform.hop_length
+        batch["audio_generated_length"] = (
+            batch["audio_spectrogram_length"] * hop_length
+        ).clamp(max=audio_generated.shape[-1])
 
-        #discriminator part
+        if now_is_eval:
+            for met in self.metrics["inference"]:
+                metrics.update_by_type(met.avg_type(), met.name, **met(**batch))
+            return batch
 
-        generator_output = self.model.generate(**batch)
-        generator_output["audio_generated_histogram"] = self.spectrogram_functor(
-            generator_output["audio_generated"]
-        )
-
-        batch.update(generator_output)
+        self.optimizer.zero_grad()
 
         discriminator_output = self.model.discriminate(
             audio=batch["audio"],
-            audio_generated=batch["audio_generated"].detach(),
+            audio_generated=audio_generated.detach(),
         )
 
         all_disc_losses = self.losses["discriminator"](
@@ -237,7 +239,7 @@ class Trainer(BaseTrainer):
 
         batch.update(new_discriminator_output)
         all_gen_losses = self.losses["generator"](
-            **batch
+            **(batch | {"audio_spectrogram": batch["audio_reference_spectrogram"]})
         )
         batch.update(all_gen_losses)
 
@@ -254,8 +256,11 @@ class Trainer(BaseTrainer):
                 if loss_name in all_gen_losses:
                     metrics.update_mean(loss_name, all_gen_losses[loss_name].item())
 
-        for met in metric_funcs:
-            metrics.update_by_type(met.avg_type(), met.name, **met(**batch))
+        batch["loss_is_correct"] = disc_loss_is_correct and gen_loss_is_correct
+
+        for met in self.metrics["train"]:
+            if not met.inference_only():
+                metrics.update_by_type(met.avg_type(), met.name, **met(**batch))
 
         return batch
 
@@ -271,11 +276,18 @@ class Trainer(BaseTrainer):
             mode (str): train or inference. Defines which logging
                 rules to apply.
         """
-        index = torch.randint(len(batch["audio_path"]), ()).item()
-        self.log_spectrogram(index=index, **batch)
-        self.log_original_audio(index=index, **batch)
-
-        if mode == "train":  # the method is called only every self.log_step steps
-            self.log_augmented_audio(index=index, **batch)
-        else:
-            self.log_predictions(**batch)
+        index = torch.randint(len(batch["id"]), ()).item()
+        entry_id = batch["id"][index]
+        for key in ("audio", "audio_generated"):
+            self.log_audio(
+                batch[key], batch[f"{key}_length"], batch["sample_rate"],
+                f"{key}/{entry_id}", index=index,
+            )
+        self.log_spectrogram(
+            batch["audio_spectrogram"], batch["audio_spectrogram_length"],
+            f"audio_spectrogram/{entry_id}", index=index,
+        )
+        self.log_spectrogram(
+            batch["audio_generated_spectrogram"], batch["audio_spectrogram_length"],
+            f"audio_generated_spectrogram/{entry_id}", index=index,
+        )

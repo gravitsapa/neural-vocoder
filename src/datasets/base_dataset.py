@@ -240,7 +240,7 @@ class BaseDataset(Dataset, ABC):
             entry = self._preprocess_data(entry, "audio")
 
             if has_spectrogram:
-                entry["audio_spectrogram"] = self._get_spectrogram(entry["audio"])
+                entry["audio_spectrogram"] = self._get_spectrogram(entry["audio"]).squeeze(0)
                 sample = self._preprocess_data(entry, "audio_spectrogram")
 
         return entry
@@ -249,7 +249,8 @@ class BaseDataset(Dataset, ABC):
         self,
         path: Path | str,
     ) -> torch.Tensor:
-        audio_tensor, sr = torchaudio.load(path)
+        samples, sr = sf.read(path, dtype="float32", always_2d=True)
+        audio_tensor = torch.from_numpy(samples.T)
         audio_tensor = audio_tensor[0:1, :]
         target_sr = self._target_sr
         if sr != target_sr:

@@ -1,0 +1,62 @@
+defaults:
+  - model: hifi_gan_v1
+  - writer: cometml
+  - metrics: mel_l1
+  - datasets: ljspeech
+  - dataloader: hifi_gan
+  - transforms: hifi_gan
+  - _self_
+
+optimizer:
+  _target_: src.optimizer.MultiOptimizer
+  generator:
+    _target_: torch.optim.AdamW
+    _partial_: true
+    lr: 0.0002
+    betas: [0.8, 0.99]
+  discriminator: ${optimizer.generator}
+
+lr_scheduler:
+  _target_: src.lr_scheduler.MultiLRScheduler
+  generator:
+    _target_: torch.optim.lr_scheduler.OneCycleLR
+    _partial_: true
+    max_lr: ${optimizer.generator.lr}
+    epochs: ${trainer.n_epochs}
+    # 12,950 training utterances, with batch_size=16 and drop_last=True.
+    steps_per_epoch: 809
+    cycle_momentum: false
+  discriminator: ${lr_scheduler.generator}
+
+losses:
+  generator:
+    _target_: src.loss.GeneratorLoss
+    loss_mel_spec_lambda: 45.0
+    feature_loss_lambda: 2.0
+    generator_loss_lambda: 1.0
+  discriminator:
+    _target_: src.loss.DiscriminatorLoss
+
+spectrogram_functor: ${transforms.mel_for_loss}
+
+validation_dataloader:
+  _target_: torch.utils.data.DataLoader
+  batch_size: 1
+  num_workers: 1
+  pin_memory: ${dataloader.pin_memory}
+
+trainer:
+  seed: 1234
+  device: auto
+  device_tensors: [audio, audio_spectrogram]
+  n_epochs: 3100
+  epoch_len: null
+  log_step: 100
+  save_period: 5
+  monitor: "min val_mel_spec_loss"
+  early_stop: ${trainer.n_epochs}
+  save_dir: saved
+  resume_from: null
+  from_pretrained: null
+  override: false
+  skip_oom: false

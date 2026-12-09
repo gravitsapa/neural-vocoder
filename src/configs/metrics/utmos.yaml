@@ -1,0 +1,5 @@
+train: []
+inference:
+  - _target_: src.metrics.MelL1
+  - _target_: src.metrics.MOS
+    device: cpu

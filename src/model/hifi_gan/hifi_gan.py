@@ -77,7 +77,7 @@ class HiFiGAN(BaseModel):
                     "disc_gen_outputs": generated_outputs,
                     "feature_maps_real": real_feature_maps,
                     "feature_maps_gen": generated_feature_maps,
-                }
+                }.items()
             })
         return results
 

@@ -40,7 +40,8 @@ class CometMLWriter:
         try:
             import comet_ml
 
-            comet_ml.login()
+            if mode != "offline":
+                comet_ml.login()
 
             self.run_id = run_id
 
@@ -83,6 +84,10 @@ class CometMLWriter:
         # used to separate Partition1 and Partition2 metrics
         self.mode = ""
         self.timer = datetime.now()
+
+    def close(self):
+        if hasattr(self, "exp"):
+            self.exp.end()
 
     def set_step(self, step, mode="train"):
         """

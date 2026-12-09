@@ -114,8 +114,7 @@ class BaseTrainer:
             [m.name for m in self.metrics["train"] if m.avg_type() == "sum"],
         )
         self.evaluation_metrics = MetricTracker(
-            list(self.config.writer.loss_names)
-            + [m.name for m in self.metrics["inference"] if m.avg_type() == "mean"],
+            [m.name for m in self.metrics["inference"] if m.avg_type() == "mean"],
             sum_keys=[
                 m.name for m in self.metrics["inference"] if m.avg_type() == "sum"
             ],
