@@ -1,12 +1,77 @@
-
+import torch
 
 from src.model.base_model import BaseModel
+from src.model.common import ModuleFactory
+from src.model.hifi_gan.generator import Generator
+from src.model.hifi_gan.multi_period_discriminator import MultiPeriodDiscriminator
+from src.model.hifi_gan.multi_scale_discriminator import MultiScaleDiscriminator
 
 
 class HiFiGAN(BaseModel):
     def __init__(
         self,
+        *,
+        in_channels: int,
+        initial_channels: int,
+        upsample_kernel_sizes: tuple[int, ...],
+        upsample_rates: tuple[int, ...],
+        resblock_kernel_sizes: tuple[int, ...],
+        resblock_dilations_tuple: tuple[tuple[int, ...], ...],
+        mpd_kernel_size: int,
+        mpd_stride: int,
+        mpd_channels_tuple: tuple[int, ...],
+        mpd_periods_tuple: tuple[int, ...],
+        msd_channels_tuple: tuple[int, ...],
+        msd_kernel_sizes: tuple[int, ...],
+        msd_strides: tuple[int, ...],
+        msd_groups_tuple: tuple[int, ...],
+        nonlinearity: ModuleFactory,
     ):
         super().__init__()
 
-    
+        self.generator = Generator(
+            in_channels=in_channels,
+            initial_channels=initial_channels,
+            upsample_kernel_sizes=upsample_kernel_sizes,
+            upsample_rates=upsample_rates,
+            resblock_kernel_sizes=resblock_kernel_sizes,
+            resblock_dilations_tuple=resblock_dilations_tuple,
+            nonlinearity=nonlinearity,
+        )
+        self.mpd = MultiPeriodDiscriminator(
+            kernel_size=mpd_kernel_size,
+            stride=mpd_stride,
+            channels_tuple=mpd_channels_tuple,
+            periods_tuple=mpd_periods_tuple,
+            nonlinearity=nonlinearity,
+        )
+        self.msd = MultiScaleDiscriminator(
+            channels_tuple=msd_channels_tuple,
+            kernel_sizes=msd_kernel_sizes,
+            strides=msd_strides,
+            groups_tuple=msd_groups_tuple,
+            nonlinearity=nonlinearity,
+        )
+
+    def generate(self, audio_spectrogram: torch.Tensor) -> dict:
+        return {"audio_generated": self.generator(audio_spectrogram)}
+
+    def discriminate(
+        self,
+        audio: torch.Tensor,
+        audio_generated: torch.Tensor,
+    ) -> dict:
+        results = {}
+        for name, discriminator in (("mpd", self.mpd), ("msd", self.msd)):
+            real_outputs, real_feature_maps = discriminator(audio)
+            generated_outputs, generated_feature_maps = discriminator(audio_generated)
+            results[name] = {
+                "real_outputs": real_outputs,
+                "generated_outputs": generated_outputs,
+                "real_feature_maps": real_feature_maps,
+                "generated_feature_maps": generated_feature_maps,
+            }
+        return results
+
+    def forward(self, audio_spectrogram: torch.Tensor) -> dict:
+        return self.generate(audio_spectrogram)
