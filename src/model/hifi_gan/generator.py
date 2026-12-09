@@ -67,7 +67,7 @@ class UpsampleBlock(nn.Module):
                 out_channels=out_channels,
                 kernel_size=upsample_kernel_size,
                 upsample_rate=upsample_rate,
-                use_weight_norm=True,
+                normalization="weight_norm",
                 init_weight=init_weight,
             ),
             ResBlocksSum(
@@ -105,7 +105,7 @@ class Generator(nn.Module):
             in_channels=in_channels,
             out_channels=initial_channels,
             kernel_size=7,
-            use_weight_norm=True,
+            normalization="weight_norm",
         )
 
         self.net = nn.Sequential(*[
@@ -132,7 +132,7 @@ class Generator(nn.Module):
                 in_channels=initial_channels // 2**len(self.net),
                 out_channels=out_channels,
                 kernel_size=7,
-                use_weight_norm=True,
+                normalization="weight_norm",
                 init_weight=init_weight,
             ),
             nn.Tanh(),

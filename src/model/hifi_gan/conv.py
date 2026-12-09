@@ -1,28 +1,56 @@
 from collections.abc import Callable
+from typing import Literal
 
 import torch
 import torch.nn as nn
-from torch.nn.utils import weight_norm
+from torch.nn.utils import spectral_norm, weight_norm
 
 WeightInitializer = Callable[[torch.Tensor], torch.Tensor | None]
+ConvNormalization = Literal["weight_norm", "spectral_norm"] | None
 
 
 def prepare_conv(
-    conv: nn.Conv1d | nn.ConvTranspose1d,
-    use_weight_norm: bool,
+    conv: nn.Conv1d | nn.Conv2d | nn.ConvTranspose1d,
+    normalization: ConvNormalization,
     init_weight: WeightInitializer | None,
 ):
     if init_weight is not None:
         with torch.no_grad():
             init_weight(conv.weight)
-    return weight_norm(conv) if use_weight_norm else conv
+    if normalization is None:
+        return conv
+    if normalization == "weight_norm":
+        return weight_norm(conv)
+    if normalization == "spectral_norm":
+        return spectral_norm(conv)
+    raise ValueError(f"Unknown convolution normalization: {normalization!r}")
+
+
+def conv2d_by_1st_dim(
+    in_channels: int,
+    out_channels: int,
+    kernel_size: int,
+    stride: int,
+    normalization: ConvNormalization,
+    init_weight: WeightInitializer | None = None,
+):
+    padding = kernel_size // 2
+    conv = nn.Conv2d(
+        in_channels=in_channels,
+        out_channels=out_channels,
+        kernel_size=(kernel_size, 1),
+        stride=(stride, 1),
+        padding=(padding, 0),
+    )
+
+    return prepare_conv(conv, normalization, init_weight)
 
 
 def conv1d_same_padding(
     in_channels: int,
     out_channels: int,
     kernel_size: int,
-    use_weight_norm: bool,
+    normalization: ConvNormalization,
     init_weight: WeightInitializer | None = None,
 ):
     conv = nn.Conv1d(
@@ -34,14 +62,14 @@ def conv1d_same_padding(
         padding='same',
     )
     
-    return prepare_conv(conv, use_weight_norm, init_weight)
+    return prepare_conv(conv, normalization, init_weight)
 
 
 def inner_conv1d_same_padding(
     channels: int,
     kernel_size: int,
     dilation: int,
-    use_weight_norm: bool,
+    normalization: ConvNormalization,
     init_weight: WeightInitializer | None = None,
 ):
     padding = (kernel_size*dilation - dilation) // 2
@@ -54,4 +82,4 @@ def inner_conv1d_same_padding(
         padding=padding,
     )
 
-    return prepare_conv(conv, use_weight_norm, init_weight)
+    return prepare_conv(conv, normalization, init_weight)

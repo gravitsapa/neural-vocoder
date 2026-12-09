@@ -18,9 +18,15 @@ class ResCell(nn.Module):
 
         self.net = nn.Sequential(
             nonlinearity(),
-            inner_conv1d_same_padding(channels, kernel_size, dilation, True, init_weight),
+            inner_conv1d_same_padding(
+                channels, kernel_size, dilation, normalization="weight_norm",
+                init_weight=init_weight,
+            ),
             nonlinearity(),
-            inner_conv1d_same_padding(channels, kernel_size, 1, True, init_weight),
+            inner_conv1d_same_padding(
+                channels, kernel_size, 1, normalization="weight_norm",
+                init_weight=init_weight,
+            ),
         )
 
     def forward(
