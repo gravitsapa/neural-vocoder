@@ -49,10 +49,10 @@ trainer:
   seed: 1234
   device: auto
   device_tensors: [audio, audio_spectrogram]
-  n_epochs: 3100
+  n_epochs: 5
   epoch_len: null
   log_step: 100
-  save_period: 5
+  save_period: 1
   monitor: "max val_utmos22_strong"
   early_stop: ${trainer.n_epochs}
   save_dir: saved
