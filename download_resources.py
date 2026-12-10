@@ -2,8 +2,8 @@ import argparse
 from pathlib import Path
 
 import gdown
-import nltk
-from huggingface_hub import snapshot_download
+
+from src.model.tacotron2 import NvidiaTacotron2
 
 
 def download_file(url, output):
@@ -26,22 +26,12 @@ def main():
         default="https://drive.google.com/uc?id=1tnxq5FJWKU6-oyFb3LBGxsPk6FfyOyPf",
     )
     parser.add_argument("--output", type=Path, default=Path("saved/model_best.pth"))
-    parser.add_argument(
-        "--acoustic-model",
-        default="espnet/fastspeech2_conformer",
-        help="Hugging Face model repository used by the acoustic model.",
-    )
-
     args = parser.parse_args()
 
     if not args.checkpoint_url:
         parser.error("Provide --checkpoint-url")
     download_file(args.checkpoint_url, args.output)
-    snapshot_download(repo_id=args.acoustic_model)
-    nltk.download(
-        ["cmudict", "averaged_perceptron_tagger", "averaged_perceptron_tagger_eng"],
-        raise_on_error=True,
-    )
+    NvidiaTacotron2()
 
 
 if __name__ == "__main__":

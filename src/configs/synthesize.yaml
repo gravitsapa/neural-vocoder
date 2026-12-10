@@ -5,9 +5,8 @@ defaults:
   - _self_
 
 acoustic_model:
-  _target_: src.model.fast_speech.conformer.FastSpeech2Conformer
-  model_name: espnet/fastspeech2_conformer
-  device_map: null
+  _target_: src.model.tacotron2.NvidiaTacotron2
+  max_decoder_steps: 2500
 
 spectrogram_functor: ${transforms.instance_transforms.inference.get_spectrogram}
 
