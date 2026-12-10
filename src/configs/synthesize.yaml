@@ -1,0 +1,29 @@
+defaults:
+  - model: hifi_gan_v1
+  - transforms: hifi_gan
+  - datasets: custom_dir
+  - _self_
+
+acoustic_model:
+  _target_: src.model.fast_speech.conformer.FastSpeech2Conformer
+  model_name: espnet/fastspeech2_conformer
+  device_map: null
+
+spectrogram_functor: ${transforms.instance_transforms.inference.get_spectrogram}
+
+validation_dataloader:
+  _target_: torch.utils.data.DataLoader
+  batch_size: 1
+  num_workers: 0
+
+metrics:
+  inference: []
+
+trainer:
+  seed: 42
+  device: auto
+  device_tensors: []
+  from_pretrained: saved/hifi-gan-v1/model_best.pth
+
+save_path: synthesized
+text: null

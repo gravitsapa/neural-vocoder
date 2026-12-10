@@ -25,6 +25,7 @@ class FastSpeech2Conformer(BaseAcousticModel):
     def forward(
         self,
         text: list[str],
+        **batch,
     ) -> dict:
         inputs = self.tokenizer(
             text, 
@@ -40,7 +41,7 @@ class FastSpeech2Conformer(BaseAcousticModel):
         mel_lengths = output_dict["duration_outputs"].masked_fill(
             ~inputs["attention_mask"].bool(), 0
         ).sum(dim=-1)
-        spectrogram = output_dict["spectrogram"]
+        spectrogram = output_dict["spectrogram"].transpose(1, 2)
         return {
             "synth_audio_spectrogram": spectrogram,
             "synth_audio_spectrogram_length": mel_lengths, 

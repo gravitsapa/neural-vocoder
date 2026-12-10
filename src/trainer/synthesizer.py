@@ -2,7 +2,6 @@ import logging
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
-import soundfile as sf
 import torch
 import torch.nn as nn
 from omegaconf.dictconfig import DictConfig
@@ -27,6 +26,7 @@ class Synthesizer(BaseTrainer):
         logger: logging.Logger,
         metrics: dict[str, Iterable[BaseMetric]],
         batch_transforms: dict[str, Callable],
+        spectrogram_functor: nn.Module,
         skip_model_load: bool = False,
     ):
         if not skip_model_load and config.trainer.get("from_pretrained") is None:
@@ -41,6 +41,7 @@ class Synthesizer(BaseTrainer):
         self.model = model
         self.acoustic_model = acoustic_model
         self.batch_transforms = batch_transforms
+        self.spectrogram_functor = spectrogram_functor
 
         self.evaluation_dataloaders = {k: v for k, v in dataloaders.items()}
 
@@ -78,6 +79,7 @@ class Synthesizer(BaseTrainer):
         batch = self.transform_batch(batch)
 
         batch.update(self.acoustic_model(**batch))
+        batch["synth_audio_spectrogram"] = batch["synth_audio_spectrogram"].to(self.device)
         batch.update(self.model.generate(
             audio_spectrogram=batch["synth_audio_spectrogram"]
         ))
@@ -91,10 +93,7 @@ class Synthesizer(BaseTrainer):
         ).clamp(max=audio_generated.shape[-1])
 
         for met in self.metrics["inference"]:
-            if (
-                met.needs_ground_true()
-                and not self.evaluation_dataloaders[part].dataset.has_ground_truth()
-            ):
+            if met.needs_ground_true() and not self.evaluation_dataloaders[part].dataset.has_ground_truth():
                 continue
             metrics.update_by_type(met.avg_type(), met.name, **met(**batch))
         return batch
@@ -106,6 +105,7 @@ class Synthesizer(BaseTrainer):
     ):
         self.is_train = False
         self.model.eval()
+        self.acoustic_model.eval()
         has_ground_truth = dataloader.dataset.has_ground_truth()
 
         self.evaluation_metrics.reset()
@@ -133,31 +133,33 @@ class Synthesizer(BaseTrainer):
                 if self.save_path is not None:
                     text_ids = batch["id"]
                     generated_audios = batch["audio_generated"]
-                    audio_lengths = batch[""]
+                    audio_lengths = batch["audio_generated_length"].tolist()
+                    mel_lengths = batch["synth_audio_spectrogram_length"].tolist()
                     synth_spectrograms = batch["synth_audio_spectrogram"]
                     audio_generated_spectrograms = batch["audio_generated_spectrogram"]
 
                     sample_rate = batch["sample_rate"]
 
-                    for text_id, gen_audio, audio_length, synth_spec, audio_gen_spec in zip(
+                    for text_id, gen_audio, audio_length, mel_length, synth_spec, audio_gen_spec in zip(
                         text_ids,
                         generated_audios,
                         audio_lengths,
+                        mel_lengths,
                         synth_spectrograms,
                         audio_generated_spectrograms,
                         strict=True,
                     ):
                         self._save_audio(
                             gen_audio.detach().cpu()[0, :audio_length].numpy(),
-                            wavs_dir / f"{text_id}.vaw",
+                            wavs_dir / f"{text_id}.wav",
                             sample_rate
                         )
                         self._save_spectrogram(
-                            synth_spec,
+                            synth_spec[..., :mel_length],
                             synth_spectrograms_dir / f"{text_id}.png",
                         )
                         self._save_spectrogram(
-                            audio_gen_spec,
+                            audio_gen_spec[..., :mel_length],
                             audio_generated_spectrograms_dir / f"{text_id}.png"
                         )
 

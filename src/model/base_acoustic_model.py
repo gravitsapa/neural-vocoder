@@ -9,5 +9,6 @@ class BaseAcousticModel(nn.Module, ABC):
     def forward(
         self,
         text: list[str],
+        **batch,
     ) -> dict:
         pass
