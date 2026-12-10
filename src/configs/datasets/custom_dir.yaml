@@ -1,0 +1,4 @@
+test:
+  _target_: src.datasets.custom_dir_dataset.CustomDirDataset
+  dataset_dir: data/evaluation
+  target_sr: ${spectrogram_functor.sample_rate}

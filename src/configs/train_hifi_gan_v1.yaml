@@ -23,9 +23,9 @@ lr_scheduler:
     _partial_: true
     max_lr: ${optimizer.generator.lr}
     epochs: ${trainer.n_epochs}
-    # 12,950 training utterances, with batch_size=16 and drop_last=True.
-    steps_per_epoch: 809
+    steps_per_epoch: null
     cycle_momentum: false
+    pct_start: 0.05
   discriminator: ${lr_scheduler.generator}
 
 losses:
@@ -41,22 +41,23 @@ spectrogram_functor: ${transforms.mel_for_loss}
 
 validation_dataloader:
   _target_: torch.utils.data.DataLoader
-  batch_size: 1
-  num_workers: 1
+  batch_size: 8
+  num_workers: 8
   pin_memory: ${dataloader.pin_memory}
 
 trainer:
   seed: 1234
   device: auto
   device_tensors: [audio, audio_spectrogram]
-  n_epochs: 5
+  n_epochs: 200
   epoch_len: null
   log_step: 100
-  save_period: 1
+  media_samples: 5
+  save_period: 10
   monitor: "max val_utmos22_strong"
   early_stop: ${trainer.n_epochs}
   save_dir: saved
   resume_from: null
   from_pretrained: null
-  override: true
+  override: false
   skip_oom: false

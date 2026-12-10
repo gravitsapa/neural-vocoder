@@ -1,0 +1,30 @@
+defaults:
+  - model: hifi_gan_v1
+  - transforms: hifi_gan
+  - datasets: custom_dir
+  - _self_
+
+acoustic_model:
+  _target_: src.model.tacotron2.NvidiaTacotron2
+  max_decoder_steps: 2500
+
+spectrogram_functor: ${transforms.instance_transforms.inference.get_spectrogram}
+
+validation_dataloader:
+  _target_: torch.utils.data.DataLoader
+  batch_size: 1
+  num_workers: 0
+
+metrics:
+  inference:
+    - _target_: src.metrics.MOS
+      device: cpu
+
+trainer:
+  seed: 777
+  device: auto
+  device_tensors: []
+  from_pretrained: saved/model_best.pth
+
+save_path: outputs/evaluation
+text: null

@@ -6,9 +6,12 @@ import torch
 from numpy import inf
 import torch.nn as nn
 from torch.nn.utils import clip_grad_norm_
+from torchvision.utils import save_image
 from tqdm.auto import tqdm
 from omegaconf.dictconfig import DictConfig
 import logging
+import soundfile as sf
+import numpy as np
 
 from src.datasets.data_utils import inf_loop
 from src.logger.utils import plot_spectrogram
@@ -54,6 +57,7 @@ class BaseTrainer:
 
         self.logger = logger
         self.log_step = config.trainer.get("log_step", 50)
+        self.media_samples = config.trainer.get("media_samples", 5)
 
         self.model = model
         self.losses = losses
@@ -386,13 +390,13 @@ class BaseTrainer:
             self.model.load_state_dict(checkpoint)
 
     @torch.no_grad()
-    def log_audio(self, audio, audio_length, sample_rate, name, index=0):
+    def _log_audio(self, audio, audio_length, sample_rate, name, index=0):
         length = int(audio_length[index])
         waveform = audio[index, ..., :length].detach().cpu()
         self.writer.add_audio(name, waveform, sample_rate=int(sample_rate))
 
     @torch.no_grad()
-    def log_spectrogram(self, data, data_length, name, index=0):
+    def _log_spectrogram(self, data, data_length, name, index=0):
         length = int(data_length[index])
         value = (
             data[index, ..., :length].detach().float().cpu()
@@ -407,3 +411,23 @@ class BaseTrainer:
             raise ValueError("Expected a two-dimensional spectrogram to plot")
         image = plot_spectrogram(value, name=name)
         self.writer.add_image(name, image)
+
+    def _save_audio(
+        self,
+        waveform: np.ndarray,
+        path: Path,
+        samplerate: int,
+    ):
+        sf.write(
+            path,
+            waveform.clip(-1, 1),
+            samplerate=samplerate,
+        )
+
+    def _save_spectrogram(
+        self,
+        spectrogram: torch.Tensor,
+        path: Path
+    ):
+        image = plot_spectrogram(spectrogram.detach().cpu(), name=path.stem)
+        save_image(image, path)
