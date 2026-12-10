@@ -16,10 +16,12 @@ validation_dataloader:
   num_workers: 0
 
 metrics:
-  inference: []
+  inference:
+    - _target_: src.metrics.MOS
+      device: cpu
 
 trainer:
-  seed: 42
+  seed: 777
   device: auto
   device_tensors: []
   from_pretrained: saved/model_best.pth
