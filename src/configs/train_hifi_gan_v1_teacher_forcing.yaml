@@ -3,14 +3,14 @@ defaults:
   - _self_
 
 writer:
-  run_name: hifi-gan-v1-teacher-forcing
+  run_name: hifi-gan-v1-finetuning
 
 optimizer:
   generator:
     lr: 0.00005
 
 dataloader:
-  batch_size: 4
+  batch_size: 32
 
 datasets:
   train:
@@ -21,6 +21,6 @@ validation_dataloader:
 
 trainer:
   teacher_forcing: true
-  n_epochs: 5
-  save_period: 1
-  from_pretrained: saved/model_best.pth
+  n_epochs: 50
+  save_period: 5
+  from_pretrained: saved/hifi-gan-v1-train-200-epochs/checkpoint-epoch200.pth
