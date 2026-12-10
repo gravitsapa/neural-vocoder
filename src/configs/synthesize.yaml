@@ -23,7 +23,7 @@ trainer:
   seed: 42
   device: auto
   device_tensors: []
-  from_pretrained: saved/hifi-gan-v1/model_best.pth
+  from_pretrained: saved/model_best.pth
 
-save_path: synthesized
+save_path: outputs/evaluation
 text: null
