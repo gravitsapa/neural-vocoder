@@ -29,3 +29,6 @@ class MelL1(BaseMetric):
 
     def inference_only(self) -> bool:
         return True
+
+    def requires_aligned_audio(self) -> bool:
+        return True
