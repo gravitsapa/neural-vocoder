@@ -29,7 +29,7 @@ def main():
     )
     parser.add_argument(
         "--checkpoint-url",
-        default="https://drive.google.com/uc?id=1tnxq5FJWKU6-oyFb3LBGxsPk6FfyOyPf",
+        default="https://drive.google.com/uc?id=1uvIcr5E1E7QpRKg2zjG3JSFLfyjEiRkf",
     )
     parser.add_argument("--output", type=Path, default=Path("saved/model_best.pth"))
     args = parser.parse_args()
