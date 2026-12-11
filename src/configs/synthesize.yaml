@@ -2,6 +2,7 @@ defaults:
   - model: hifi_gan_v1
   - transforms: hifi_gan
   - datasets: custom_dir
+  - writer: null
   - _self_
 
 acoustic_model:

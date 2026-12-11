@@ -5,6 +5,7 @@ import json
 import hydra
 import torch
 from hydra.utils import instantiate, to_absolute_path
+from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
 
 from src.datasets.collate import collate_fn
@@ -43,6 +44,14 @@ def main(config):
         batch_transforms = {}
 
     save_path = Path(to_absolute_path(config.save_path))
+    logger = logging.getLogger(__name__)
+
+    writer_config = config.get("writer")
+    writer = None
+    if writer_config is not None:
+        writer = instantiate(
+            writer_config, logger, OmegaConf.to_container(config, resolve=True)
+        )
 
     synthesizer = Synthesizer(
         model=instantiate(config.model).to(device),
@@ -52,16 +61,16 @@ def main(config):
         device=device,
         dataloaders=dataloaders,
         save_path=save_path,
-        logger=logging.getLogger(__name__),
+        logger=logger,
         metrics={
             "inference": [
                 instantiate(metric) for metric in config.metrics.inference
             ]
         },
         batch_transforms=batch_transforms,
+        writer=writer,
     )
     logs = synthesizer.run_inference()
-
     with (save_path / "metrics.json").open("w", encoding="utf-8") as file:
         json.dump(logs, file, ensure_ascii=False, indent=2)
 
