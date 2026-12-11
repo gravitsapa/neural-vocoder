@@ -288,28 +288,3 @@ class Trainer(BaseTrainer):
                 metrics.update_by_type(met.avg_type(), met.name, **met(**batch))
 
         return batch
-
-    def _log_batch(self, batch: dict, limit: int) -> int:
-        """Log up to limit examples and return the number logged."""
-        count = min(len(batch["id"]), limit)
-        for index, entry_id in enumerate(batch["id"][:count]):
-            for key in ("audio", "audio_generated"):
-                self._log_audio(
-                    batch[key], batch[f"{key}_length"], batch["sample_rate"],
-                    f"{key}/{entry_id}", index=index,
-                )
-            self._log_spectrogram(
-                batch["audio_spectrogram"], batch["audio_spectrogram_length"],
-                f"audio_spectrogram/{entry_id}", index=index,
-            )
-            self._log_spectrogram(
-                batch["audio_generated_spectrogram"], batch["audio_generated_spectrogram_length"],
-                f"audio_generated_spectrogram/{entry_id}", index=index,
-            )
-            if "synth_audio_spectrogram" in batch:
-                self._log_spectrogram(
-                    batch["synth_audio_spectrogram"], batch["synth_audio_spectrogram_length"],
-                    f"synth_audio_spectrogram/{entry_id}", index=index,
-                )
-                self.writer.add_text(f"text/{entry_id}", batch["text"][index])
-        return count

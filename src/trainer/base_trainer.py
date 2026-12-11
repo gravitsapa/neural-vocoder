@@ -414,6 +414,26 @@ class BaseTrainer:
         else:
             self.model.load_state_dict(checkpoint)
 
+    def _log_batch(self, batch: dict, limit: int) -> int:
+        count = min(len(batch["id"]), limit)
+        for index, entry_id in enumerate(batch["id"][:count]):
+            for key in ("audio", "audio_generated"):
+                if key in batch:
+                    self._log_audio(
+                        batch[key], batch[f"{key}_length"], batch["sample_rate"],
+                        f"{key}/{entry_id}", index=index,
+                    )
+            for key in (
+                "audio_spectrogram", "audio_generated_spectrogram", "synth_audio_spectrogram"
+            ):
+                if key in batch:
+                    self._log_spectrogram(
+                        batch[key], batch[f"{key}_length"], f"{key}/{entry_id}", index=index
+                    )
+            if "synth_audio_spectrogram" in batch:
+                self.writer.add_text(f"text/{entry_id}", batch["text"][index])
+        return count
+
     @torch.no_grad()
     def _log_audio(self, audio, audio_length, sample_rate, name, index=0):
         length = int(audio_length[index])

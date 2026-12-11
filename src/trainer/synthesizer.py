@@ -7,6 +7,7 @@ import torch.nn as nn
 from omegaconf.dictconfig import DictConfig
 from tqdm.auto import tqdm
 
+from src.logger import CometMLWriter, WandBWriter
 from src.metrics.base_metric import BaseMetric
 from src.metrics.tracker import MetricTracker
 from src.trainer.base_trainer import BaseTrainer
@@ -28,6 +29,8 @@ class Synthesizer(BaseTrainer):
         batch_transforms: dict[str, Callable],
         spectrogram_functor: nn.Module,
         skip_model_load: bool = False,
+        *,
+        writer: CometMLWriter | WandBWriter | None = None,
     ):
         if not skip_model_load and config.trainer.get("from_pretrained") is None:
             raise ValueError("Provide checkpoint or set skip_model_load=True")
@@ -37,6 +40,7 @@ class Synthesizer(BaseTrainer):
 
         self.device = device
         self.logger = logger
+        self.writer = writer
 
         self.model = model
         self.acoustic_model = acoustic_model
@@ -66,6 +70,8 @@ class Synthesizer(BaseTrainer):
 
             for key, value in logs.items():
                 self.logger.info("%s/%s: %.6f", part, key, value)
+                if self.writer is not None:
+                    self.writer.add_scalar(key, value)
 
         return part_logs
 
@@ -91,6 +97,9 @@ class Synthesizer(BaseTrainer):
         batch["audio_generated_length"] = (
             batch["synth_audio_spectrogram_length"] * hop_length
         ).clamp(max=audio_generated.shape[-1])
+        batch["audio_generated_spectrogram_length"] = (
+            batch["audio_generated_length"] // hop_length
+        ).clamp(max=batch["audio_generated_spectrogram"].shape[-1])
 
         for met in self.metrics["inference"]:
             if met.needs_ground_true() and not self.evaluation_dataloaders[part].dataset.has_ground_truth():
@@ -109,6 +118,8 @@ class Synthesizer(BaseTrainer):
         has_ground_truth = dataloader.dataset.has_ground_truth()
 
         self.evaluation_metrics.reset()
+        if self.writer is not None:
+            self.writer.set_step(0, mode=part)
 
         if self.save_path is not None:
             wavs_dir = self.save_path / part / "wavs"
@@ -129,6 +140,8 @@ class Synthesizer(BaseTrainer):
                     part=part,
                     metrics=self.evaluation_metrics,
                 )
+                if self.writer is not None:
+                    self._log_batch(batch, len(batch["id"]))
 
                 if self.save_path is not None:
                     text_ids = batch["id"]
