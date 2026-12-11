@@ -21,6 +21,7 @@ from src.metrics.base_metric import BaseMetric
 from src.optimizer import MultiOptimizer
 from src.lr_scheduler import MultiLRScheduler
 from src.logger import CometMLWriter
+from src.model.base_acoustic_model import BaseAcousticModel
 from src.model.base_model import BaseModel
 from src.mel_spectrogram import LogMelSpectrogramFunctor
 
@@ -46,6 +47,9 @@ class BaseTrainer:
         batch_transforms: dict[str, Callable],
         epoch_len: Optional[int]=None,
         skip_oom: bool=True,
+        *,
+        acoustic_model: BaseAcousticModel | None = None,
+        segment_size: int | None = None,
     ):
         self.is_train = True
 
@@ -65,6 +69,19 @@ class BaseTrainer:
         self.lr_scheduler = lr_scheduler
         self.batch_transforms = batch_transforms
         self.spectrogram_functor = spectrogram_functor
+
+        self.acoustic_model = None
+        self.segment_size = None
+        if self.cfg_trainer.get("teacher_forcing", False):
+            if acoustic_model is None or segment_size is None:
+                raise ValueError("Teacher forcing requires acoustic_model and segment_size")
+            hop_length = spectrogram_functor.transform.hop_length
+            if segment_size <= 0 or segment_size % hop_length:
+                raise ValueError(
+                    "Teacher forcing requires a positive segment_size divisible by the mel hop length"
+                )
+            self.acoustic_model = acoustic_model.eval().requires_grad_(False)
+            self.segment_size = segment_size
 
         # define dataloaders
         self.train_dataloader = dataloaders["train"]
@@ -111,6 +128,14 @@ class BaseTrainer:
 
         # define metrics
         self.metrics = metrics
+        if self.acoustic_model is not None:
+            self.metrics = {
+                **metrics,
+                "inference": [
+                    metric for metric in metrics["inference"]
+                    if not metric.requires_aligned_audio()
+                ],
+            }
         self.train_metrics = MetricTracker(
             list(self.config.writer.loss_names)
             + ["grad_norm"]

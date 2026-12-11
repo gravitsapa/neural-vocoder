@@ -18,3 +18,6 @@ class BaseMetric(ABC):
 
     def needs_ground_true(self) -> bool:
         return True
+
+    def requires_aligned_audio(self) -> bool:
+        return False

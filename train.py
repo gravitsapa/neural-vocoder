@@ -30,6 +30,19 @@ def main(config):
     else:
         device = config.trainer.device
 
+    if config.trainer.get("teacher_forcing", False):
+        instance_transforms = config.datasets.train.get("instance_transforms") or {}
+        batch_transforms = config.transforms.batch_transforms.get("train") or {}
+        if "audio" in instance_transforms or "audio" in batch_transforms:
+            raise ValueError(
+                "Teacher forcing requires full utterances. Disable train audio transforms in the config."
+            )
+        segment_size = config.transforms.instance_transforms.train.audio.length
+        acoustic_model = instantiate(config.acoustic_model).to(device)
+    else:
+        acoustic_model = None
+        segment_size = None
+
     dataloaders, batch_transforms = get_dataloaders(config, device)
     epoch_len = config.trainer.get("epoch_len")
     steps_per_epoch = len(dataloaders["train"]) if epoch_len is None else epoch_len
@@ -71,6 +84,8 @@ def main(config):
         logger=logger,
         writer=writer,
         batch_transforms=batch_transforms,
+        acoustic_model=acoustic_model,
+        segment_size=segment_size,
         skip_oom=config.trainer.get("skip_oom", True),
     )
 

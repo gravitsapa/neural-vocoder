@@ -1,6 +1,9 @@
 from itertools import islice
+from math import log
+from random import randint
 
 import torch
+import torch.nn.functional as F
 from tqdm.auto import tqdm
 
 from src.metrics.tracker import MetricTracker
@@ -8,9 +11,33 @@ from src.trainer.base_trainer import BaseTrainer
 
 
 class Trainer(BaseTrainer):
-    """
-    Trainer class. Defines the logic of batch logging and processing.
-    """
+    def _prepare_teacher_forced_batch(self, batch):
+        mel_lengths = batch["audio_spectrogram_length"]
+        predicted = self.acoustic_model.teacher_force(
+            batch["text"], batch["audio_spectrogram"], mel_lengths
+        )
+        hop_length = self.spectrogram_functor.transform.hop_length
+        segment_frames = self.segment_size // hop_length
+        mel_segments = []
+        audio_segments = []
+        for mel, wave, frames, samples in zip(
+            predicted,
+            batch["audio"],
+            mel_lengths.tolist(),
+            batch["audio_length"].tolist(),
+            strict=True,
+        ):
+            start = randint(0, max(0, frames - segment_frames))
+            mel = mel[..., start:min(frames, start + segment_frames)]
+            audio_start = start * hop_length
+            wave = wave[..., audio_start:min(samples, audio_start + self.segment_size)]
+            mel_segments.append(F.pad(mel, (0, segment_frames - mel.shape[-1]), value=log(1e-5)))
+            audio_segments.append(F.pad(wave, (0, self.segment_size - wave.shape[-1])))
+
+        batch["audio_spectrogram"] = torch.stack(mel_segments)
+        batch["audio"] = torch.stack(audio_segments)
+        batch["audio_spectrogram_length"] = torch.full_like(mel_lengths, segment_frames)
+        batch["audio_length"] = torch.full_like(batch["audio_length"], self.segment_size)
 
     def train(self):
         """
@@ -170,7 +197,20 @@ class Trainer(BaseTrainer):
         batch = self.move_batch_to_device(batch)
         batch = self.transform_batch(batch)
 
-        batch.update(self.model.generate(**batch))
+        if self.acoustic_model is not None:
+            if now_is_eval:
+                batch.update(self.acoustic_model(text=batch["text"]))
+            else:
+                self._prepare_teacher_forced_batch(batch)
+
+        generation_batch = batch
+        input_lengths = batch["audio_spectrogram_length"]
+        if "synth_audio_spectrogram" in batch:
+            generation_batch = batch | {
+                "audio_spectrogram": batch["synth_audio_spectrogram"]
+            }
+            input_lengths = batch["synth_audio_spectrogram_length"]
+        batch.update(self.model.generate(**generation_batch))
         audio_generated = batch["audio_generated"]
         batch["audio_reference_spectrogram"] = self.spectrogram_functor(
             batch["audio"]
@@ -180,8 +220,11 @@ class Trainer(BaseTrainer):
         ).squeeze(1)
         hop_length = self.spectrogram_functor.transform.hop_length
         batch["audio_generated_length"] = (
-            batch["audio_spectrogram_length"] * hop_length
+            input_lengths * hop_length
         ).clamp(max=audio_generated.shape[-1])
+        batch["audio_generated_spectrogram_length"] = (
+            batch["audio_generated_length"] // hop_length
+        ).clamp(max=batch["audio_generated_spectrogram"].shape[-1])
 
         if now_is_eval:
             for met in self.metrics["inference"]:
@@ -260,7 +303,13 @@ class Trainer(BaseTrainer):
                 f"audio_spectrogram/{entry_id}", index=index,
             )
             self._log_spectrogram(
-                batch["audio_generated_spectrogram"], batch["audio_spectrogram_length"],
+                batch["audio_generated_spectrogram"], batch["audio_generated_spectrogram_length"],
                 f"audio_generated_spectrogram/{entry_id}", index=index,
             )
+            if "synth_audio_spectrogram" in batch:
+                self._log_spectrogram(
+                    batch["synth_audio_spectrogram"], batch["synth_audio_spectrogram_length"],
+                    f"synth_audio_spectrogram/{entry_id}", index=index,
+                )
+                self.writer.add_text(f"text/{entry_id}", batch["text"][index])
         return count

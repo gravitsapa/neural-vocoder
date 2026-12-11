@@ -39,6 +39,9 @@ losses:
 
 spectrogram_functor: ${transforms.mel_for_loss}
 
+acoustic_model:
+  _target_: src.model.tacotron2.NvidiaTacotron2
+
 validation_dataloader:
   _target_: torch.utils.data.DataLoader
   batch_size: 8
@@ -46,6 +49,7 @@ validation_dataloader:
   pin_memory: ${dataloader.pin_memory}
 
 trainer:
+  teacher_forcing: false
   seed: 1234
   device: auto
   device_tensors: [audio, audio_spectrogram]

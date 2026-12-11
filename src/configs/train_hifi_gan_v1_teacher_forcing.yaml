@@ -1,0 +1,26 @@
+defaults:
+  - train_hifi_gan_v1
+  - _self_
+
+writer:
+  run_name: hifi-gan-v1-finetuning
+
+optimizer:
+  generator:
+    lr: 0.00005
+
+dataloader:
+  batch_size: 32
+
+datasets:
+  train:
+    instance_transforms: ${transforms.instance_transforms.inference}
+
+validation_dataloader:
+  batch_size: 1
+
+trainer:
+  teacher_forcing: true
+  n_epochs: 50
+  save_period: 5
+  from_pretrained: saved/hifi-gan-v1-train-200-epochs/checkpoint-epoch200.pth
